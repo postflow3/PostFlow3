@@ -126,6 +126,39 @@ export async function publishInstagramStep({ request, env, userId, post }) {
   return "published";
 }
 
+async function publishFacebookPageVideo({ env, userId, post }) {
+  const account = await getSocialAccount(env, userId, "instagram", String(post.instagramAccountId || ""));
+  if (!account) throw new Error("A conta Instagram vinculada à Página do Facebook não foi encontrada.");
+  const pageId = String(account.facebook_page_id || "");
+  const pageToken = String(account.facebook_page_access_token || "");
+  if (!pageId || !pageToken) throw new Error("Nenhuma Página do Facebook com permissão de publicação foi encontrada. Reconecte o Instagram e autorize pages_show_list e pages_manage_posts.");
+  if (post.facebookStatus === "published" && post.facebookVideoId) return "published";
+  const videoKey = String(post.instagramVideoKey || "");
+  if (!new RegExp("^instagram-media/" + userId + "/[0-9a-f-]{36}$", "i").test(videoKey)) throw new Error("O vídeo original não está disponível para publicar na Página do Facebook.");
+  const mediaOrigin = "https://cloudflare-migration.postflow3.pages.dev";
+  const mediaUrl = new URL("/api/instagram-media", mediaOrigin);
+  mediaUrl.searchParams.set("key", videoKey);
+  mediaUrl.searchParams.set("sig", await instagramSignature(env, videoKey));
+  const response = await fetch("https://graph.facebook.com/v23.0/" + encodeURIComponent(pageId) + "/videos", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      file_url: mediaUrl.toString(),
+      description: String(post.description || post.title || "").slice(0, 5000),
+      access_token: pageToken
+    })
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.id) throw new Error(data.error?.message || "O Facebook não confirmou a publicação do vídeo na Página.");
+  post.facebookPageId = pageId;
+  post.facebookPageName = String(account.facebook_page_name || "");
+  post.facebookVideoId = String(data.id);
+  post.facebookStatus = "published";
+  post.facebookPublishedAt = new Date().toISOString();
+  post.facebookError = null;
+  return "published";
+}
+
 async function checkYoutubePublication(env, userId, post) {
   const token = await googleAccessToken(env, userId, String(post.youtubeAccountId || ""));
   const response = await fetch("https://www.googleapis.com/youtube/v3/videos?part=status&id=" + encodeURIComponent(post.youtubeVideoId), { headers: { Authorization: "Bearer " + token } });
@@ -145,9 +178,11 @@ async function checkYoutubePublication(env, userId, post) {
 async function cleanupDriveIfComplete(env, userId, post) {
   const hasYoutube = hasPlatform(post, "YouTube") || Boolean(post.youtubeVideoId);
   const hasInstagram = hasPlatform(post, "Instagram") || Boolean(post.instagramVideoKey);
+  const hasFacebook = hasInstagram && post.facebookPageId;
   const youtubeDone = !hasYoutube || post.youtubeStatus === "published";
   const instagramDone = !hasInstagram || post.instagramStatus === "published" || post.status === "published_on_instagram";
-  if (!youtubeDone || !instagramDone || post.driveSourceDeleted) return false;
+  const facebookDone = !hasFacebook || post.facebookStatus === "published";
+  if (!youtubeDone || !instagramDone || !facebookDone || post.driveSourceDeleted) return false;
   if (post.driveCleanupGroup) {
     const all = await kv(env).list({ prefix: userKey(userId, "post:"), limit: 1000 });
     for (const item of all.keys) {
@@ -298,6 +333,24 @@ export async function onRequestPost({ request, env }) {
         }
       }
 
+      // Instagram selection also publishes the same video to its linked Facebook Page.
+      // The two statuses are independent, so a Facebook error never repeats Instagram.
+      const facebookDue = post.instagramVideoKey && hasPlatform(post, "Instagram") && isDue &&
+        post.instagramStatus === "published" && post.facebookStatus !== "published";
+      if (facebookDue) {
+        try {
+          const state = await publishFacebookPageVideo({ env, userId, post });
+          changed = true;
+          results.push({ id: post.id, platform: "Facebook", status: state });
+        } catch (error) {
+          post.facebookStatus = "failed";
+          post.facebookAttemptedAt = new Date().toISOString();
+          post.facebookError = String(error?.message || "Falha ao publicar na Página do Facebook.").slice(0, 250);
+          changed = true;
+          results.push({ id: post.id, platform: "Facebook", status: "failed", error: post.facebookError });
+        }
+      }
+
       const beforeCleanup = JSON.stringify(post);
       try {
         const deleted = await cleanupDriveIfComplete(env, userId, post);
@@ -311,7 +364,8 @@ export async function onRequestPost({ request, env }) {
 
       const hasYoutube = hasPlatform(post, "YouTube") || Boolean(post.youtubeVideoId);
       const hasInstagram = hasPlatform(post, "Instagram") || Boolean(post.instagramVideoKey);
-      if ((!hasYoutube || post.youtubeStatus === "published") && (!hasInstagram || post.instagramStatus === "published") && post.status !== "published") {
+      const facebookComplete = !hasInstagram || !post.instagramAccountId || post.facebookStatus === "published";
+      if ((!hasYoutube || post.youtubeStatus === "published") && (!hasInstagram || post.instagramStatus === "published") && facebookComplete && post.status !== "published") {
         post.status = "published";
         post.publishedAt = post.publishedAt || new Date().toISOString();
         changed = true;
