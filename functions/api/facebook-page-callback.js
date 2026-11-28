@@ -43,18 +43,38 @@ export async function onRequestGet({ request, env }) {
       const longData = await longResponse.json().catch(() => ({}));
       if (longResponse.ok && longData.access_token) userAccessToken = longData.access_token;
     } catch {}
+    // First use the user token only to enumerate Pages and obtain each Page token.
+    // Instagram/Page relationship fields are then read with that Page's own token.
     const pages = await graphGet("me/accounts", {
-      fields: "id,name,access_token,tasks,instagram_business_account{id,username,followers_count,media_count},connected_instagram_account{id,username,followers_count,media_count},connected_page_backed_instagram_account{id,username,followers_count,media_count}",
+      fields: "id,name,access_token,tasks",
       limit: 100,
       access_token: userAccessToken
     });
     const pageList = Array.isArray(pages.data) ? pages.data : [];
-    // Meta exposes the Page-linked professional account through different fields
-    // depending on the connection path (Business/Creator and Page settings).
-    const linked = pageList.map(page => ({
-      page,
-      ig: page.instagram_business_account || page.connected_instagram_account || page.connected_page_backed_instagram_account || null
-    })).filter(item => item.page.id && item.page.access_token && item.ig?.id);
+    const linked = [];
+    for (const page of pageList) {
+      if (!page.id || !page.access_token) continue;
+      let pageDetails = {};
+      try {
+        pageDetails = await graphGet(String(page.id), {
+          fields: "instagram_business_account{id,username,followers_count,media_count},connected_instagram_account{id,username,followers_count,media_count},connected_page_backed_instagram_account{id,username,followers_count,media_count}",
+          access_token: page.access_token
+        });
+      } catch (detailsError) {
+        // Older Page/API configurations may not expose every relationship field.
+        for (const field of ["instagram_business_account", "connected_instagram_account", "connected_page_backed_instagram_account"]) {
+          try {
+            const one = await graphGet(String(page.id), {
+              fields: field + "{id,username,followers_count,media_count}",
+              access_token: page.access_token
+            });
+            if (one[field]) pageDetails[field] = one[field];
+          } catch {}
+        }
+      }
+      const ig = pageDetails.instagram_business_account || pageDetails.connected_instagram_account || pageDetails.connected_page_backed_instagram_account || null;
+      if (ig?.id) linked.push({ page, ig });
+    }
     const existing = await listSocialAccounts(env, session.userId);
     if (!linked.length) {
       const visiblePages = pageList.map(page => String(page.name || "Página sem nome")).slice(0, 8).join(", ");
