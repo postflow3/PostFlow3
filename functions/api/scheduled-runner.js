@@ -10,8 +10,9 @@ const hasPlatform = (post, platform) => Array.isArray(post.platforms) ? post.pla
 const facebookRetryReady = post => {
   if (post.facebookStatus !== "failed") return true;
   const error = String(post.facebookError || "").toLowerCase();
-  if (/permission|permiss[aã]o|access denied|not authorized|unauthorized|pages_manage_posts|pages_show_list/.test(error)) return false;
   const attempted = Date.parse(post.facebookAttemptedAt || "");
+  // Retry at a bounded interval, including after the user grants Page permissions.
+  // This lets a previously failed post recover automatically after Facebook is connected.
   return !Number.isFinite(attempted) || Date.now() - attempted >= 10 * 60 * 1000;
 };
 const instagramRetryReady = post => {
@@ -140,6 +141,8 @@ async function publishFacebookPageVideo({ request, env, userId, post }) {
   const pageToken = String(account.facebook_page_access_token || "");
   if (!pageId || !pageToken) throw new Error("Nenhuma Página do Facebook com permissão de publicação foi encontrada. Reconecte o Instagram e autorize pages_show_list e pages_manage_posts.");
   if (post.facebookStatus === "published" && post.facebookVideoId) return "published";
+  post.facebookPageId = pageId;
+  post.facebookPageName = String(account.facebook_page_name || "");
   const videoKey = String(post.instagramVideoKey || "");
   if (!new RegExp("^instagram-media/" + userId + "/[0-9a-f-]{36}$", "i").test(videoKey)) throw new Error("O vídeo original não está disponível para publicar na Página do Facebook.");
   const requestHost = new URL(request.url).hostname;
@@ -186,7 +189,9 @@ async function checkYoutubePublication(env, userId, post) {
 async function cleanupDriveIfComplete(env, userId, post) {
   const hasYoutube = hasPlatform(post, "YouTube") || Boolean(post.youtubeVideoId);
   const hasInstagram = hasPlatform(post, "Instagram") || Boolean(post.instagramVideoKey);
-  const hasFacebook = hasInstagram && post.facebookPageId;
+  // Preserve the source video until the linked Facebook Page publication is confirmed.
+  // This allows the user to authorize the Page later and retry without re-uploading.
+  const hasFacebook = hasInstagram;
   const youtubeDone = !hasYoutube || post.youtubeStatus === "published";
   const instagramDone = !hasInstagram || post.instagramStatus === "published" || post.status === "published_on_instagram";
   const facebookDone = !hasFacebook || post.facebookStatus === "published";
