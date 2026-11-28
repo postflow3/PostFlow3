@@ -87,10 +87,21 @@ export async function onRequestGet({ request, env }) {
       const { page, ig } = item;
       const byId = await getSocialAccount(env, session.userId, "instagram", String(ig.id));
       const accountSummary = existing.find(item => item.platform === "instagram" && String(item.accountId) === String(ig.id));
-      const byUsername = !byId && ig.username ? existing.find(item => item.platform === "instagram" && String(item.username || "").replace(/^@/, "").toLowerCase() === String(ig.username).replace(/^@/, "").toLowerCase()) : null;
-      const account = byId || (byUsername ? await getSocialAccount(env, session.userId, "instagram", String(byUsername.accountId)) : null);
+      const instagramAccounts = existing.filter(item => item.platform === "instagram");
+      const normalizeUsername = value => String(value || "").trim().replace(/^@/, "").toLowerCase();
+      const byUsername = !byId && normalizeUsername(ig.username)
+        ? instagramAccounts.find(item => normalizeUsername(item.username) === normalizeUsername(ig.username))
+        : null;
+      // If Meta omits the Page-linked username and this PostFlow3 user has exactly
+      // one Instagram connection, safely associate that sole account. Never guess
+      // between multiple connected Instagram accounts.
+      const soleAccount = !byId && !byUsername && !normalizeUsername(ig.username) && instagramAccounts.length === 1
+        ? instagramAccounts[0]
+        : null;
+      const matched = byUsername || soleAccount;
+      const account = byId || (matched ? await getSocialAccount(env, session.userId, "instagram", String(matched.accountId)) : null);
       if (!account) continue;
-      const instagramAccountId = String(accountSummary?.accountId || byUsername?.accountId || ig.id);
+      const instagramAccountId = String(accountSummary?.accountId || matched?.accountId || ig.id);
       await saveSocialAccount(env, session.userId, "instagram", instagramAccountId, account.username || ig.username || "", {
         ...account,
         facebook_page_id: String(page.id),
@@ -102,7 +113,8 @@ export async function onRequestGet({ request, env }) {
     }
     if (!saved) {
       const known = existing.filter(item => item.platform === "instagram").map(item => item.username || item.accountId).join(", ");
-      return html("Instagram não encontrado no PostFlow3", "A Meta encontrou a Página e o Instagram vinculado, mas essa conta não corresponde a um Instagram conectado neste usuário do PostFlow3. Contas atuais: " + (known || "nenhuma") + ". Conecte primeiro o Instagram correto no PostFlow3.", 422);
+      const linkedNames = linked.map(item => item.ig.username ? "@" + String(item.ig.username) : "identificador " + String(item.ig.id).slice(-6)).join(", ");
+      return html("Instagram não encontrado no PostFlow3", "A Meta encontrou a Página e o Instagram vinculado (" + (linkedNames || "nome não informado") + "), mas não foi possível associá-lo às contas deste usuário. Contas conectadas no PostFlow3: " + (known || "nenhuma") + ". Confira se os nomes dos perfis correspondem.", 422);
     }
     return html("Facebook conectado!", saved === 1 ? "A Página do Facebook foi vinculada à conta Instagram. Novas publicações do Instagram poderão ser enviadas também para essa Página." : saved + " Páginas vinculadas às contas Instagram correspondentes.");
   } catch (error) {
