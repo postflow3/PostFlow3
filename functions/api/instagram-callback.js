@@ -67,16 +67,27 @@ export async function onRequestGet({ request, env }) {
       }
     }
 
-    // Compatibility fallback for Meta configurations that expose linked Pages instead of
-    // Instagram asset IDs in granular_scopes.
-    if (!accounts.length) {
-      try {
-        const pages = await graphGet("me/accounts", { fields: "id,name,access_token,instagram_business_account{id,username,followers_count,media_count}", limit: 100, access_token: token.access_token });
-        for (const item of pages.data || []) {
-          const ig = item.instagram_business_account;
-          if (ig?.id && ig?.username) accounts.push({ ...ig, page_access_token: item.access_token || "" });
+    // Fetch the Facebook Pages managed by this user and associate the Page token
+    // with the Instagram professional account. This enables Page video publishing
+    // without asking the user to upload the same media twice.
+    try {
+      const pages = await graphGet("me/accounts", { fields: "id,name,access_token,instagram_business_account{id,username,followers_count,media_count}", limit: 100, access_token: token.access_token });
+      for (const item of pages.data || []) {
+        const ig = item.instagram_business_account;
+        if (!ig?.id) continue;
+        let profile = accounts.find(account => String(account.id) === String(ig.id));
+        if (!profile && ig.username) {
+          profile = { ...ig };
+          accounts.push(profile);
         }
-      } catch {}
+        if (profile) {
+          profile.facebook_page_id = String(item.id || "");
+          profile.facebook_page_name = String(item.name || "");
+          profile.facebook_page_access_token = String(item.access_token || "");
+        }
+      }
+    } catch (error) {
+      console.warn("PostFlow3 could not load linked Facebook Pages", String(error?.message || error).slice(0, 180));
     }
 
     if (!accounts.length) {
@@ -96,6 +107,9 @@ export async function onRequestGet({ request, env }) {
         followers_count: Number(profile.followers_count || 0),
         media_count: Number(profile.media_count || 0),
         api_base: GRAPH,
+        facebook_page_id: String(profile.facebook_page_id || ""),
+        facebook_page_name: String(profile.facebook_page_name || ""),
+        facebook_page_access_token: String(profile.facebook_page_access_token || ""),
         token_type: "business_integration_system_user",
         saved_at: Date.now()
       };
