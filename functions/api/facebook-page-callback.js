@@ -32,10 +32,21 @@ export async function onRequestGet({ request, env }) {
     const tokenResponse = await fetch(tokenUrl);
     const tokenData = await tokenResponse.json().catch(() => ({}));
     if (!tokenResponse.ok || !tokenData.access_token) throw new Error(tokenData.error?.message || "Não foi possível obter o token do Facebook.");
+    let userAccessToken = tokenData.access_token;
+    try {
+      const longUrl = new URL(GRAPH + "/oauth/access_token");
+      longUrl.search = new URLSearchParams({
+        grant_type: "fb_exchange_token", client_id: appId, client_secret: appSecret,
+        fb_exchange_token: tokenData.access_token
+      }).toString();
+      const longResponse = await fetch(longUrl);
+      const longData = await longResponse.json().catch(() => ({}));
+      if (longResponse.ok && longData.access_token) userAccessToken = longData.access_token;
+    } catch {}
     const pages = await graphGet("me/accounts", {
       fields: "id,name,access_token,instagram_business_account{id,username,followers_count,media_count}",
       limit: 100,
-      access_token: tokenData.access_token
+      access_token: userAccessToken
     });
     const linked = (pages.data || []).filter(page => page.id && page.access_token && page.instagram_business_account?.id);
     if (!linked.length) return html("Nenhuma Página vinculada", "Não encontrei uma Página do Facebook com Instagram profissional vinculado e acesso concedido. Confira o vínculo no Meta Business Suite e tente novamente.", 422);
