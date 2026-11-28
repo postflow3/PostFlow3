@@ -7,6 +7,13 @@ const instagramGraphBase = account => account.api_base || "https://graph.instagr
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 const due = post => post.publicationMode === "immediate" || !post.scheduledAt || new Date(post.scheduledAt).getTime() <= Date.now();
 const hasPlatform = (post, platform) => Array.isArray(post.platforms) ? post.platforms.includes(platform) : platform === "YouTube" ? Boolean(post.youtubeVideoId) : Boolean(post.instagramVideoKey);
+const facebookRetryReady = post => {
+  if (post.facebookStatus !== "failed") return true;
+  const error = String(post.facebookError || "").toLowerCase();
+  if (/permission|permiss[aã]o|access denied|not authorized|unauthorized|pages_manage_posts|pages_show_list/.test(error)) return false;
+  const attempted = Date.parse(post.facebookAttemptedAt || "");
+  return !Number.isFinite(attempted) || Date.now() - attempted >= 10 * 60 * 1000;
+};
 const instagramRetryReady = post => {
   if (post.instagramStatus !== "failed") return true;
   // Do not hammer Meta every 10 minutes for account/app access blocks or permission errors.
@@ -336,7 +343,7 @@ export async function onRequestPost({ request, env }) {
       // Instagram selection also publishes the same video to its linked Facebook Page.
       // The two statuses are independent, so a Facebook error never repeats Instagram.
       const facebookDue = post.instagramVideoKey && hasPlatform(post, "Instagram") && isDue &&
-        post.instagramStatus === "published" && post.facebookStatus !== "published";
+        post.instagramStatus === "published" && post.facebookStatus !== "published" && facebookRetryReady(post);
       if (facebookDue) {
         try {
           const state = await publishFacebookPageVideo({ env, userId, post });
@@ -364,7 +371,7 @@ export async function onRequestPost({ request, env }) {
 
       const hasYoutube = hasPlatform(post, "YouTube") || Boolean(post.youtubeVideoId);
       const hasInstagram = hasPlatform(post, "Instagram") || Boolean(post.instagramVideoKey);
-      const facebookComplete = !hasInstagram || !post.instagramAccountId || post.facebookStatus === "published";
+      const facebookComplete = !hasInstagram || !post.instagramAccountId || ["published", "failed"].includes(post.facebookStatus);
       if ((!hasYoutube || post.youtubeStatus === "published") && (!hasInstagram || post.instagramStatus === "published") && facebookComplete && post.status !== "published") {
         post.status = "published";
         post.publishedAt = post.publishedAt || new Date().toISOString();
