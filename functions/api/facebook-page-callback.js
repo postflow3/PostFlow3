@@ -6,7 +6,7 @@ const GRAPH = "https://graph.facebook.com/" + GRAPH_VERSION;
 
 function html(title, message, status = 200) {
   const safe = value => String(value).replace(/[&<>"]/g, "");
-  return new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safe(title)} — PostFlow3</title><body style="font:16px system-ui;max-width:640px;margin:12vh auto;padding:24px;color:#171735"><h1>${safe(title)}</h1><p>${safe(message)}</p><p><a href="/">Voltar ao PostFlow3</a></p></body></html>`, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+  return new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safe(title)} — PostFlow3</title><body style="font:16px system-ui;max-width:640px;margin:12vh auto;padding:24px;color:#171735"><h1>${safe(title)}</h1><p>${safe(message)}</p><p><a href="/">Voltar ao PostFlow3</a></p><script>try{if(window.opener)window.opener.postMessage({type:"postflow3-facebook-page-connected"},window.location.origin)}catch(e){}</script></body></html>`, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
 }
 async function graphGet(path, params) {
   const url = new URL(GRAPH + "/" + String(path).replace(/^\/+/, ""));
