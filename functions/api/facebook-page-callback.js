@@ -44,19 +44,34 @@ export async function onRequestGet({ request, env }) {
       if (longResponse.ok && longData.access_token) userAccessToken = longData.access_token;
     } catch {}
     const pages = await graphGet("me/accounts", {
-      fields: "id,name,access_token,instagram_business_account{id,username,followers_count,media_count}",
+      fields: "id,name,access_token,tasks,instagram_business_account{id,username,followers_count,media_count},connected_instagram_account{id,username,followers_count,media_count},connected_page_backed_instagram_account{id,username,followers_count,media_count}",
       limit: 100,
       access_token: userAccessToken
     });
-    const linked = (pages.data || []).filter(page => page.id && page.access_token && page.instagram_business_account?.id);
-    if (!linked.length) return html("Nenhuma Página vinculada", "Não encontrei uma Página do Facebook com Instagram profissional vinculado e acesso concedido. Confira o vínculo no Meta Business Suite e tente novamente.", 422);
+    const pageList = Array.isArray(pages.data) ? pages.data : [];
+    // Meta exposes the Page-linked professional account through different fields
+    // depending on the connection path (Business/Creator and Page settings).
+    const linked = pageList.map(page => ({
+      page,
+      ig: page.instagram_business_account || page.connected_instagram_account || page.connected_page_backed_instagram_account || null
+    })).filter(item => item.page.id && item.page.access_token && item.ig?.id);
     const existing = await listSocialAccounts(env, session.userId);
+    if (!linked.length) {
+      const visiblePages = pageList.map(page => String(page.name || "Página sem nome")).slice(0, 8).join(", ");
+      return html("Página encontrada, Instagram não identificado", visiblePages
+        ? "O Facebook liberou estas Páginas: " + visiblePages + ". Porém, a Meta não retornou a conta profissional do Instagram vinculada. Confira em Configurações da Página → Contas vinculadas → Instagram e confirme que o perfil TutuquinhaTV está conectado."
+        : "A Meta não retornou nenhuma Página para este perfil do Facebook. Confira o acesso à Página e tente novamente.", 422);
+    }
     let saved = 0;
-    for (const page of linked) {
-      const ig = page.instagram_business_account;
-      const account = await getSocialAccount(env, session.userId, "instagram", String(ig.id));
+    for (const item of linked) {
+      const { page, ig } = item;
+      const byId = await getSocialAccount(env, session.userId, "instagram", String(ig.id));
+      const accountSummary = existing.find(item => item.platform === "instagram" && String(item.accountId) === String(ig.id));
+      const byUsername = !byId && ig.username ? existing.find(item => item.platform === "instagram" && String(item.username || "").replace(/^@/, "").toLowerCase() === String(ig.username).replace(/^@/, "").toLowerCase()) : null;
+      const account = byId || (byUsername ? await getSocialAccount(env, session.userId, "instagram", String(byUsername.accountId)) : null);
       if (!account) continue;
-      await saveSocialAccount(env, session.userId, "instagram", String(ig.id), account.username || ig.username || "", {
+      const instagramAccountId = String(accountSummary?.accountId || byUsername?.accountId || ig.id);
+      await saveSocialAccount(env, session.userId, "instagram", instagramAccountId, account.username || ig.username || "", {
         ...account,
         facebook_page_id: String(page.id),
         facebook_page_name: String(page.name || ""),
@@ -67,7 +82,7 @@ export async function onRequestGet({ request, env }) {
     }
     if (!saved) {
       const known = existing.filter(item => item.platform === "instagram").map(item => item.username || item.accountId).join(", ");
-      return html("Instagram não encontrado no PostFlow3", "A Meta encontrou a Página, mas ela não corresponde a uma conta Instagram já conectada neste usuário. Contas atuais: " + (known || "nenhuma") + ". Conecte primeiro o Instagram correto.", 422);
+      return html("Instagram não encontrado no PostFlow3", "A Meta encontrou a Página e o Instagram vinculado, mas essa conta não corresponde a um Instagram conectado neste usuário do PostFlow3. Contas atuais: " + (known || "nenhuma") + ". Conecte primeiro o Instagram correto no PostFlow3.", 422);
     }
     return html("Facebook conectado!", saved === 1 ? "A Página do Facebook foi vinculada à conta Instagram. Novas publicações do Instagram poderão ser enviadas também para essa Página." : saved + " Páginas vinculadas às contas Instagram correspondentes.");
   } catch (error) {
