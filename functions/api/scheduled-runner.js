@@ -133,7 +133,7 @@ export async function publishInstagramStep({ request, env, userId, post }) {
   return "published";
 }
 
-async function publishFacebookPageVideo({ env, userId, post }) {
+async function publishFacebookPageVideo({ request, env, userId, post }) {
   const account = await getSocialAccount(env, userId, "instagram", String(post.instagramAccountId || ""));
   if (!account) throw new Error("A conta Instagram vinculada à Página do Facebook não foi encontrada.");
   const pageId = String(account.facebook_page_id || "");
@@ -142,7 +142,8 @@ async function publishFacebookPageVideo({ env, userId, post }) {
   if (post.facebookStatus === "published" && post.facebookVideoId) return "published";
   const videoKey = String(post.instagramVideoKey || "");
   if (!new RegExp("^instagram-media/" + userId + "/[0-9a-f-]{36}$", "i").test(videoKey)) throw new Error("O vídeo original não está disponível para publicar na Página do Facebook.");
-  const mediaOrigin = "https://cloudflare-migration.postflow3.pages.dev";
+  const requestHost = new URL(request.url).hostname;
+  const mediaOrigin = requestHost === "postflow3.pages.dev" ? "https://postflow3.pages.dev" : "https://cloudflare-migration.postflow3.pages.dev";
   const mediaUrl = new URL("/api/instagram-media", mediaOrigin);
   mediaUrl.searchParams.set("key", videoKey);
   mediaUrl.searchParams.set("sig", await instagramSignature(env, videoKey));
@@ -346,7 +347,7 @@ export async function onRequestPost({ request, env }) {
         post.instagramStatus === "published" && post.facebookStatus !== "published" && facebookRetryReady(post);
       if (facebookDue) {
         try {
-          const state = await publishFacebookPageVideo({ env, userId, post });
+          const state = await publishFacebookPageVideo({ request, env, userId, post });
           changed = true;
           results.push({ id: post.id, platform: "Facebook", status: state });
         } catch (error) {
