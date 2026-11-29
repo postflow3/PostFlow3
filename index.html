@@ -595,7 +595,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .destination-group .checks{display:flex;flex-wrap:wrap;gap:8px}
 .destination-group .checks label{display:flex;align-items:center;gap:7px;padding:9px 12px;border:1px solid var(--line,#e7eaf4);border-radius:10px;background:#fff;font-size:13px}
 .destination-group .checks input{accent-color:var(--purple,#7655f6)}
-#socialAccountsList .entry{gap:14px}
+#socialAccountsList .entry{gap:14px}\n#socialAccountsList .facebook-page-entry{border:1px solid #245da0;background:linear-gradient(110deg,rgba(24,119,242,.12),rgba(24,119,242,.035));border-radius:12px;padding:14px;margin:10px 0}\n#socialAccountsList .facebook-page-entry strong{display:inline-block;margin-top:4px;font-size:15px;color:var(--ink,#18213d)}\n#socialAccountsList .facebook-page-entry .muted{margin-top:3px}
 #socialAccountsList .outline-button{white-space:nowrap}
 .social-account-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:16px 0}
 .social-account-stat{display:flex;flex-direction:column;gap:8px;padding:16px;border:1px solid var(--line,#e7eaf4);border-radius:14px;background:rgba(118,85,246,.045);min-width:0}
@@ -1785,7 +1785,14 @@ async function loadSocialAccounts(){
   if(youtubeCounter)youtubeCounter.textContent=String(youtubeCount);
   if(tiktokCounter)tiktokCounter.textContent=String(tiktokCount);
   if(totalCounter)totalCounter.textContent=String(socialAccounts.length);
-  if(list)list.innerHTML=socialAccounts.length?socialAccounts.map(a=>'<div class="entry"><div><b>'+escapeHtml(a.platform==="instagram"?"📸 Instagram":a.platform==="tiktok"?"♪ TikTok":"▶️ YouTube")+'</b><div class="muted">'+escapeHtml(a.username||a.accountId)+'</div>'+(a.platform==='instagram'?'<div class="muted">'+(a.facebookPageConnected?'🔵 Página do Facebook para publicação automática: '+escapeHtml(a.facebookPageName||'Página vinculada')+(a.facebookPageTokenAvailable?'':' · token pendente'):a.facebookPageLookupError?'⚠️ Não foi possível ler o vínculo salvo: '+escapeHtml(a.facebookPageLookupError):'Facebook: autorização pendente')+'</div>':'')+'<div class="muted follower-count" data-followers-platform="'+escapeHtml(a.platform)+'" data-followers-account="'+escapeHtml(a.accountId)+'">Seguidores: consultando…</div></div><button class="outline-button" onclick="removeSocialAccount(\''+escapeHtml(a.platform)+'\',\''+escapeHtml(a.accountId)+'\')">Desconectar</button></div>').join(""):'<p class="muted">Nenhuma conta conectada ainda. Use um dos botões acima para adicionar sua primeira conta.</p>';
+  const connectedFacebookPage=socialAccounts.find(a=>a.platform==="instagram"&&a.facebookPageConnected);
+  const accountCards=socialAccounts.map(a=>({kind:"social",account:a}));
+  if(connectedFacebookPage)accountCards.push({kind:"facebook",account:connectedFacebookPage});
+  if(list)list.innerHTML=accountCards.length?accountCards.map(item=>{
+   const a=item.account;
+   if(item.kind==="facebook")return '<div class="entry facebook-page-entry"><div><b>🔵 Facebook</b><div class="muted">Página conectada</div><div><strong>'+escapeHtml(a.facebookPageName||"Página vinculada")+'</strong></div><div class="muted" style="color:#16c784;font-weight:700">● Conectada</div></div><button class="outline-button" type="button" onclick="connectFacebookPage()">Atualizar vínculo</button></div>';
+   return '<div class="entry"><div><b>'+escapeHtml(a.platform==="instagram"?"📸 Instagram":a.platform==="tiktok"?"♪ TikTok":"▶️ YouTube")+'</b><div class="muted">'+escapeHtml(a.username||a.accountId)+'</div><div class="muted follower-count" data-followers-platform="'+escapeHtml(a.platform)+'" data-followers-account="'+escapeHtml(a.accountId)+'">Seguidores: consultando…</div></div><button class="outline-button" onclick="removeSocialAccount(\''+escapeHtml(a.platform)+'\',\''+escapeHtml(a.accountId)+'\')">Desconectar</button></div>';
+  }).join(""):'<p class="muted">Nenhuma conta conectada ainda. Use um dos botões acima para adicionar sua primeira conta.</p>';
   renderDestinationAccounts();
   refreshSocialFollowerCounts();
  }catch(e){if(list)list.innerHTML='<p class="muted">'+escapeHtml(e.message||"Erro ao carregar contas.")+'</p>';if(targets)targets.innerHTML='<p class="muted">Não foi possível carregar as contas conectadas.</p>';}
