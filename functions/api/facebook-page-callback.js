@@ -82,8 +82,23 @@ export async function onRequestGet({ request, env }) {
         ? "O Facebook liberou estas Páginas: " + visiblePages + ". Porém, a Meta não retornou a conta profissional do Instagram vinculada. Confira em Configurações da Página → Contas vinculadas → Instagram e confirme que o perfil TutuquinhaTV está conectado."
         : "A Meta não retornou nenhuma Página para este perfil do Facebook. Confira o acesso à Página e tente novamente.", 422);
     }
+    // Prefer the exact Page requested by the owner. Never silently overwrite
+    // the saved connection with another Page returned by Meta.
+    const normalizePageName = value => String(value || "")
+      .normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+      .trim().replace(/\\s+/g, " ").toLowerCase();
+    const desiredPageName = normalizePageName("Tutuquinha Tv");
+    const selectedLinked = linked.filter(item => normalizePageName(item.page.name) === desiredPageName);
+    if (!selectedLinked.length) {
+      const available = pageList.map(page => String(page.name || "Página sem nome"));
+      const linkedAvailable = linked.map(item => String(item.page.name || "Página sem nome"));
+      return html("Página Tutuquinha Tv não encontrada", "Não alterei o vínculo atual. Páginas disponíveis no Facebook: " +
+        (available.join(", ") || "nenhuma") + ". Páginas com Instagram profissional vinculado: " +
+        (linkedAvailable.join(", ") || "nenhuma") +
+        ". Entre no Facebook que administra a Página Tutuquinha Tv, confirme o acesso e tente conectar novamente.", 422);
+    }
     let saved = 0;
-    for (const item of linked) {
+    for (const item of selectedLinked) {
       const { page, ig } = item;
       const byId = await getSocialAccount(env, session.userId, "instagram", String(ig.id));
       const accountSummary = existing.find(item => item.platform === "instagram" && String(item.accountId) === String(ig.id));
