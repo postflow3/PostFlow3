@@ -16,7 +16,8 @@ export async function onRequestGet({ request, env }) {
     redirect_uri: redirectUri,
     response_type: "code",
     state,
-    scope: "pages_show_list,pages_read_engagement,pages_manage_posts"
+    scope: "pages_show_list,pages_read_engagement,pages_manage_posts,business_management",
+    auth_type: "rerequest"
   });
   return new Response(null, { status: 302, headers: { ...headers, Location: `https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth?${params}` } });
 }
