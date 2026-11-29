@@ -400,13 +400,8 @@ export async function onRequestPost({ request, env }) {
     }
     return json({ processed: results.length, results, checkedPosts: keys.length, at: new Date().toISOString() });
   } catch (error) {
+    // Keep the short-lived lock until its TTL expires. Deleting it here caused
+    // an extra D1 row write on every Cron invocation and defeated the lock window.
     return json({ error: String(error?.message || "Erro ao processar a fila.").slice(0, 300) }, 500);
-  } finally {
-    try {
-      const lock = await kv(env).get(lockKey, "json");
-      if (lock?.runId === runId) await kv(env).delete(lockKey);
-    } catch (error) {
-      console.error("PostFlow3 scheduler lock cleanup failed", String(error?.message || error).slice(0, 160));
-    }
   }
 }
