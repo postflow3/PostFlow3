@@ -7,6 +7,10 @@ const instagramGraphBase = account => account.api_base || "https://graph.instagr
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 const due = post => post.publicationMode === "immediate" || !post.scheduledAt || new Date(post.scheduledAt).getTime() <= Date.now();
 const hasPlatform = (post, platform) => Array.isArray(post.platforms) ? post.platforms.includes(platform) : platform === "YouTube" ? Boolean(post.youtubeVideoId) : Boolean(post.instagramVideoKey);
+const youtubeCheckReady = post => {
+  const checked = Date.parse(post.youtubeCheckedAt || "");
+  return !Number.isFinite(checked) || Date.now() - checked >= 5 * 60 * 1000;
+};
 const facebookRetryReady = post => {
   if (post.facebookStatus !== "failed") return true;
   const error = String(post.facebookError || "").toLowerCase();
@@ -78,6 +82,7 @@ export async function publishInstagramStep({ request, env, userId, post }) {
 
   // Image containers are published directly; the asynchronous status polling is for Reels/video.
   if (post.instagramMediaType !== "IMAGE") {
+    post.instagramCheckedAt = new Date().toISOString();
     const statusUrl = new URL(instagramGraphBase(account) + "/" + encodeURIComponent(creationId));
     statusUrl.searchParams.set("fields", "status_code,status,error_message");
     statusUrl.searchParams.set("access_token", account.access_token);
@@ -171,6 +176,7 @@ async function publishFacebookPageVideo({ request, env, userId, post }) {
 }
 
 async function checkYoutubePublication(env, userId, post) {
+  post.youtubeCheckedAt = new Date().toISOString();
   const token = await googleAccessToken(env, userId, String(post.youtubeAccountId || ""));
   const response = await fetch("https://www.googleapis.com/youtube/v3/videos?part=status&id=" + encodeURIComponent(post.youtubeVideoId), { headers: { Authorization: "Bearer " + token } });
   const data = await response.json().catch(() => ({}));
@@ -320,10 +326,11 @@ export async function onRequestPost({ request, env }) {
 
     for (const entry of postSnapshot) {
       const { item, userId, post } = entry;
+      const beforePost = JSON.stringify(post);
       let changed = false;
       const isDue = due(post);
 
-      if (post.youtubeVideoId && hasPlatform(post, "YouTube") && isDue && post.youtubeStatus !== "published") {
+      if (post.youtubeVideoId && hasPlatform(post, "YouTube") && isDue && post.youtubeStatus !== "published" && youtubeCheckReady(post)) {
         try {
           const wasPublished = post.youtubeStatus === "published";
           await checkYoutubePublication(env, userId, post);
@@ -337,7 +344,7 @@ export async function onRequestPost({ request, env }) {
       }
 
       const instagramDue = post.instagramVideoKey && hasPlatform(post, "Instagram") && isDue;
-      if (instagramDue && post.instagramStatus !== "published" && instagramRetryReady(post)) {
+      if (instagramDue && post.instagramStatus !== "published" && instagramRetryReady(post) && (!post.instagramCreationId || !post.instagramCheckedAt || Date.now() - Date.parse(post.instagramCheckedAt) >= 2 * 60 * 1000)) {
         try {
           const before = post.instagramStatus;
           const state = await publishInstagramStep({ request, env, userId, post });
@@ -390,7 +397,7 @@ export async function onRequestPost({ request, env }) {
         post.publishedAt = post.publishedAt || new Date().toISOString();
         changed = true;
       }
-      if (changed) await kv(env).put(item.name, JSON.stringify(post));
+      if (changed && JSON.stringify(post) !== beforePost) await kv(env).put(item.name, JSON.stringify(post));
     }
     return json({ processed: results.length, results, checkedPosts: keys.length, at: new Date().toISOString() });
   } catch (error) {
