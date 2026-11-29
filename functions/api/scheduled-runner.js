@@ -77,7 +77,6 @@ export async function publishInstagramStep({ request, env, userId, post }) {
     post.instagramCreationId = creationId;
     post.instagramStatus = "processing";
     post.instagramAttemptedAt = new Date().toISOString();
-    await kv(env).put(userKey(userId, "post:" + post.id), JSON.stringify(post));
   }
 
   // Image containers are published directly; the asynchronous status polling is for Reels/video.
@@ -344,7 +343,7 @@ export async function onRequestPost({ request, env }) {
       }
 
       const instagramDue = post.instagramVideoKey && hasPlatform(post, "Instagram") && isDue;
-      if (instagramDue && post.instagramStatus !== "published" && instagramRetryReady(post) && (!post.instagramCreationId || !post.instagramCheckedAt || Date.now() - Date.parse(post.instagramCheckedAt) >= 2 * 60 * 1000)) {
+      if (instagramDue && post.instagramStatus !== "published" && instagramRetryReady(post) && (!post.instagramCreationId || !post.instagramCheckedAt || Date.now() - Date.parse(post.instagramCheckedAt) >= 10 * 60 * 1000)) {
         try {
           const before = post.instagramStatus;
           const state = await publishInstagramStep({ request, env, userId, post });
