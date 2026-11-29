@@ -78,7 +78,8 @@ export async function onRequestGet({ request, env }) {
         pageUrl.search = new URLSearchParams({ fields: "followers_count,fan_count,picture{url}", access_token: linked.facebook_page_access_token }).toString();
         const pageResponse = await fetch(pageUrl, { headers: { Accept: "application/json" } });
         const pageData = await pageResponse.json().catch(() => ({}));
-        const count = pageData.followers_count ?? pageData.fan_count;\n        pageMetric.pictureUrl = pageData.picture?.data?.url || null;
+        const count = pageData.followers_count ?? pageData.fan_count;
+        pageMetric.pictureUrl = pageData.picture?.data?.url || null;
         if (pageResponse.ok && count !== undefined && Number.isFinite(Number(count))) {
           pageMetric.followersCount = Number(count);
           pageMetric.available = true;
