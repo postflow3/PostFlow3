@@ -36,9 +36,10 @@ export async function onRequestGet({ request, env }) {
         item.facebookPageName = String(tokens?.facebook_page_name || "");
         item.facebookPageTokenAvailable = Boolean(tokens?.facebook_page_access_token);
         item.facebookPageId = String(tokens?.facebook_page_id || "");
-      } catch {
+      } catch (error) {
         item.facebookPageConnected = false;
         item.facebookPageName = "";
+        item.facebookPageLookupError = String(error?.message || "Falha ao consultar vínculo salvo.").slice(0, 180);
       }
     }
     return json({ accounts });
