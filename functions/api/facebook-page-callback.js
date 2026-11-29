@@ -24,7 +24,7 @@ export async function onRequestGet({ request, env }) {
   const session = await getSession(request, env);
   if (!session || !(await verifyStateCookie(request, env, state, session.userId))) return html("Sessão ou validação expirada", "Entre novamente no PostFlow3 e inicie a conexão outra vez.", 401);
   try {
-    const appId = env.META_APP_ID || "1628313285604238";
+    const appId = env.META_APP_ID || env.INSTAGRAM_APP_ID || "1628313285604238";
     const appSecret = env.META_APP_SECRET || env.INSTAGRAM_APP_SECRET;
     const redirectUri = env.FACEBOOK_PAGE_REDIRECT_URI || url.origin + "/api/facebook-page-callback";
     const tokenUrl = new URL(GRAPH + "/oauth/access_token");
