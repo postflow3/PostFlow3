@@ -130,13 +130,12 @@ export async function onRequestPost({ request, env }) {
       createdAt: new Date().toISOString(),
       platforms: ["YouTube"]
     };
-    await kv(env).put(userKey(session.userId,"post:" + post.id), JSON.stringify(post));
-
     // Keep the original Drive file for both immediate and scheduled posts.
     // The Cloudflare Cron Worker checks YouTube's actual public status and removes
     // the source only after every selected destination has confirmed publication.
     post.driveSourceDeleted = false;
     post.driveCleanupPending = true;
+    // Persist the complete post once instead of writing the same D1 row twice.
     await kv(env).put(userKey(session.userId,"post:" + post.id), JSON.stringify(post));
     const message = publicationMode === "immediate"
       ? "O YouTube aceitou o envio. O PostFlow3 manterá o original no Google Drive até confirmar que o vídeo está público."
