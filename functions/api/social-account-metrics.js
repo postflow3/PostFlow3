@@ -73,12 +73,12 @@ export async function onRequestGet({ request, env }) {
       try {
         const linked = await getSocialAccount(env, session.userId, "instagram", String(entry.accountId));
         if (!linked?.facebook_page_id || !linked?.facebook_page_access_token) continue;
-        const pageMetric = { platform: "facebook", accountId: String(linked.facebook_page_id), username: String(linked.facebook_page_name || "Página do Facebook"), followersCount: null, available: false };
+        const pageMetric = { platform: "facebook", accountId: String(linked.facebook_page_id), username: String(linked.facebook_page_name || "Página do Facebook"), followersCount: null, available: false, pictureUrl: null };
         const pageUrl = new URL("https://graph.facebook.com/v23.0/" + encodeURIComponent(String(linked.facebook_page_id)));
-        pageUrl.search = new URLSearchParams({ fields: "followers_count,fan_count", access_token: linked.facebook_page_access_token }).toString();
+        pageUrl.search = new URLSearchParams({ fields: "followers_count,fan_count,picture{url}", access_token: linked.facebook_page_access_token }).toString();
         const pageResponse = await fetch(pageUrl, { headers: { Accept: "application/json" } });
         const pageData = await pageResponse.json().catch(() => ({}));
-        const count = pageData.followers_count ?? pageData.fan_count;
+        const count = pageData.followers_count ?? pageData.fan_count;\n        pageMetric.pictureUrl = pageData.picture?.data?.url || null;
         if (pageResponse.ok && count !== undefined && Number.isFinite(Number(count))) {
           pageMetric.followersCount = Number(count);
           pageMetric.available = true;
