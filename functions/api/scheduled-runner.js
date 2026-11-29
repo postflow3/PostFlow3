@@ -186,7 +186,7 @@ async function checkYoutubePublication(env, userId, post) {
   return false;
 }
 
-async function cleanupDriveIfComplete(env, userId, post) {
+async function cleanupDriveIfComplete(env, userId, post, siblingPosts = []) {
   const hasYoutube = hasPlatform(post, "YouTube") || Boolean(post.youtubeVideoId);
   const hasInstagram = hasPlatform(post, "Instagram") || Boolean(post.instagramVideoKey);
   // Preserve the source video until the linked Facebook Page publication is confirmed.
@@ -197,11 +197,11 @@ async function cleanupDriveIfComplete(env, userId, post) {
   const facebookDone = !hasFacebook || post.facebookStatus === "published";
   if (!youtubeDone || !instagramDone || !facebookDone || post.driveSourceDeleted) return false;
   if (post.driveCleanupGroup) {
-    const all = await kv(env).list({ prefix: userKey(userId, "post:"), limit: 1000 });
-    for (const item of all.keys) {
-      if (item.name === userKey(userId, "post:" + post.id)) continue;
-      const sibling = await kv(env).get(item.name, "json");
-      if (sibling && sibling.driveCleanupGroup === post.driveCleanupGroup &&
+    // The scheduler already loads each post once per run. Reuse that snapshot here
+    // instead of issuing another KV list plus one KV read per sibling for every post.
+    for (const sibling of siblingPosts) {
+      if (sibling.id === post.id) continue;
+      if (sibling.driveCleanupGroup === post.driveCleanupGroup &&
           sibling.instagramStatus !== "published" && sibling.status !== "published_on_instagram" && sibling.status !== "published") {
         post.driveCleanupPending = true;
         return false;
@@ -307,12 +307,19 @@ export async function onRequestPost({ request, env }) {
       cursor = page.list_complete ? undefined : page.cursor;
     } while (cursor);
 
+    // Load each post exactly once. Cleanup checks use this in-memory snapshot,
+    // avoiding a full KV scan/read for every post in the queue.
+    const postSnapshot = [];
     for (const item of keys) {
       const match = item.name.match(/^user:([0-9a-f-]{36}):post:/i);
       if (!match) continue;
-      const userId = match[1];
-      let post = await kv(env).get(item.name, "json");
-      if (!post) continue;
+      const post = await kv(env).get(item.name, "json");
+      if (post) postSnapshot.push({ item, userId: match[1], post });
+    }
+    const siblingPosts = postSnapshot.map(entry => entry.post);
+
+    for (const entry of postSnapshot) {
+      const { item, userId, post } = entry;
       let changed = false;
       const isDue = due(post);
 
@@ -366,7 +373,7 @@ export async function onRequestPost({ request, env }) {
 
       const beforeCleanup = JSON.stringify(post);
       try {
-        const deleted = await cleanupDriveIfComplete(env, userId, post);
+        const deleted = await cleanupDriveIfComplete(env, userId, post, siblingPosts);
         if (deleted) results.push({ id: post.id, platform: "Google Drive", status: "source_deleted_after_publication" });
         if (JSON.stringify(post) !== beforeCleanup) changed = true;
       } catch (error) {
