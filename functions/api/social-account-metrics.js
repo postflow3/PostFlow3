@@ -68,6 +68,27 @@ export async function onRequestGet({ request, env }) {
       }
       return result;
     }));
+    // Facebook Page metrics use the Page access token saved during the explicit Page-link flow.
+    for (const entry of accounts.filter(item => item.platform === "instagram")) {
+      try {
+        const linked = await getSocialAccount(env, session.userId, "instagram", String(entry.accountId));
+        if (!linked?.facebook_page_id || !linked?.facebook_page_access_token) continue;
+        const pageMetric = { platform: "facebook", accountId: String(linked.facebook_page_id), username: String(linked.facebook_page_name || "Página do Facebook"), followersCount: null, available: false, pictureUrl: null };
+        const pageUrl = new URL("https://graph.facebook.com/v23.0/" + encodeURIComponent(String(linked.facebook_page_id)));
+        pageUrl.search = new URLSearchParams({ fields: "followers_count,fan_count,picture{url}", access_token: linked.facebook_page_access_token }).toString();
+        const pageResponse = await fetch(pageUrl, { headers: { Accept: "application/json" } });
+        const pageData = await pageResponse.json().catch(() => ({}));
+        const count = pageData.followers_count ?? pageData.fan_count;
+        pageMetric.pictureUrl = pageData.picture?.data?.url || null;
+        if (pageResponse.ok && count !== undefined && Number.isFinite(Number(count))) {
+          pageMetric.followersCount = Number(count);
+          pageMetric.available = true;
+        } else pageMetric.message = String(pageData.error?.message || "A Meta não disponibilizou os seguidores desta Página.").slice(0, 160);
+        metrics.push(pageMetric);
+      } catch {
+        metrics.push({ platform: "facebook", accountId: String(entry.facebook_page_id || "facebook-page"), username: "Página do Facebook", followersCount: null, available: false, message: "Não foi possível consultar os seguidores agora." });
+      }
+    }
     return json({ accounts: metrics, updatedAt: new Date().toISOString() });
   } catch {
     return json({ error: "Não foi possível carregar a contagem de seguidores." }, 500);
