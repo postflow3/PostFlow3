@@ -17,9 +17,9 @@ export function kv(env) {
       }
       if (value === null && legacy) {
         value = await legacy.get(String(key));
-        if (value !== null && db) {
-          await db.prepare("INSERT OR REPLACE INTO kv_store (key, value, expires_at, updated_at) VALUES (?, ?, NULL, ?)").bind(String(key), String(value), Date.now()).run();
-        }
+        // Keep legacy KV as a read-only fallback. Migrating on every cache miss
+        // caused background reads to become D1 row writes during normal requests.
+
       }
       if (value === null || value === undefined) return null;
       if (type === "json") {
