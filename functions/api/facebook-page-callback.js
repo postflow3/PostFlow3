@@ -50,7 +50,42 @@ export async function onRequestGet({ request, env }) {
       limit: 100,
       access_token: userAccessToken
     });
-    const pageList = Array.isArray(pages.data) ? pages.data : [];
+    // Business-owned Pages may not appear in /me/accounts even when the
+    // person has full business-asset access. Discover businesses and their
+    // owned Pages as a second, explicit source.
+    const pageMap = new Map();
+    for (const page of (Array.isArray(pages.data) ? pages.data : [])) {
+      if (page?.id) pageMap.set(String(page.id), page);
+    }
+    let businesses = [];
+    try {
+      const businessData = await graphGet("me/businesses", {
+        fields: "id,name",
+        limit: 100,
+        access_token: userAccessToken
+      });
+      businesses = Array.isArray(businessData.data) ? businessData.data : [];
+    } catch (businessError) {
+      console.warn("PostFlow3 could not enumerate Meta businesses", String(businessError?.message || businessError).slice(0, 180));
+    }
+    for (const business of businesses) {
+      if (!business?.id) continue;
+      for (const edge of ["owned_pages", "client_pages"]) {
+        try {
+          const businessPages = await graphGet(String(business.id) + "/" + edge, {
+            fields: "id,name,access_token,tasks",
+            limit: 100,
+            access_token: userAccessToken
+          });
+          for (const page of (Array.isArray(businessPages.data) ? businessPages.data : [])) {
+            if (page?.id && !pageMap.has(String(page.id))) pageMap.set(String(page.id), page);
+          }
+        } catch (businessPagesError) {
+          console.warn("PostFlow3 could not read Meta business Page edge", edge, String(businessPagesError?.message || businessPagesError).slice(0, 180));
+        }
+      }
+    }
+    const pageList = Array.from(pageMap.values());
     const linked = [];
     for (const page of pageList) {
       if (!page.id || !page.access_token) continue;
@@ -84,18 +119,17 @@ export async function onRequestGet({ request, env }) {
     }
     // Prefer the exact Page requested by the owner. Never silently overwrite
     // the saved connection with another Page returned by Meta.
-    const normalizePageName = value => String(value || "")
-      .normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
-      .trim().replace(/\\s+/g, " ").toLowerCase();
-    const desiredPageName = normalizePageName("Tutuquinha Tv");
-    const selectedLinked = linked.filter(item => normalizePageName(item.page.name) === desiredPageName);
+    // Match by the verified Page ID, not by name: the Business Suite
+    // contains similarly named Pages and names are not unique identifiers.
+    const desiredPageId = "1444635955401826";
+    const selectedLinked = linked.filter(item => String(item.page.id) === desiredPageId);
     if (!selectedLinked.length) {
-      const available = pageList.map(page => String(page.name || "Página sem nome"));
-      const linkedAvailable = linked.map(item => String(item.page.name || "Página sem nome"));
+      const available = pageList.map(page => String(page.name || "Página sem nome") + " (ID " + String(page.id || "?") + ")");
+      const linkedAvailable = linked.map(item => String(item.page.name || "Página sem nome") + " (ID " + String(item.page.id || "?") + ")");
       return html("Página Tutuquinha Tv não encontrada", "Não alterei o vínculo atual. Páginas disponíveis no Facebook: " +
         (available.join(", ") || "nenhuma") + ". Páginas com Instagram profissional vinculado: " +
         (linkedAvailable.join(", ") || "nenhuma") +
-        ". Entre no Facebook que administra a Página Tutuquinha Tv, confirme o acesso e tente conectar novamente.", 422);
+        ". A Página alvo é a ID 1444635955401826. Entre no perfil com acesso total e confira se a permissão business_management foi autorizada no Facebook.", 422);
     }
     let saved = 0;
     for (const item of selectedLinked) {
