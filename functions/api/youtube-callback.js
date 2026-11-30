@@ -53,6 +53,13 @@ export async function onRequestGet({ request, env }) {
     // Record a sanitized diagnostic in Pages logs; never log OAuth tokens, codes, or secrets.
     const detail = String(error?.message || error || "erro desconhecido").replace(/[\\r\\n]/g, " ").slice(0, 240);
     console.error("PostFlow3 YouTube callback failure", { stage, detail });
-    return respond("Erro na conexão", `A conexão falhou durante: ${stage}. Confira GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET, POSTFLOW3_SESSION_SECRET e o banco D1 POSTFLOW3_DB. Nenhum token foi exibido.`, 500);
+    const lower = detail.toLowerCase();
+    let diagnostic = "Falha interna ao salvar a conta. O detalhe foi registrado nos logs do Cloudflare.";
+    if (/d1_error|daily row write limit|row write limit/.test(lower)) diagnostic = "O limite diário de gravações do banco D1 foi atingido. Aguarde a renovação do limite e tente novamente.";
+    else if (/no such table|no column named|has no column/.test(lower)) diagnostic = "A estrutura do banco D1 está desatualizada ou incompatível.";
+    else if (/invalid key|key length|aes-gcm|operationerror|crypto/.test(lower)) diagnostic = "Falha na chave de criptografia. Verifique TOKEN_ENCRYPTION_KEY e POSTFLOW3_SESSION_SECRET sem alterar os valores ainda.";
+    else if (/postflow3_session_secret/.test(lower)) diagnostic = "O secret POSTFLOW3_SESSION_SECRET não está disponível para esta execução.";
+    else if (/quota|rate.?limit|too many requests/.test(lower)) diagnostic = "Um limite de uso do serviço foi atingido. Aguarde e tente novamente.";
+    return respond("Erro na conexão", `A conexão falhou durante: ${stage}. Diagnóstico: ${diagnostic} Nenhum token foi exibido.`, 500);
   }
 }
