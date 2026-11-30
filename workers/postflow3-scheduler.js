@@ -12,11 +12,22 @@ async function getStoreValue(env, key) {
 
 async function putStoreValue(env, key, value, options = {}) {
   if (env.POSTFLOW3_DB) {
+    const name = String(key);
+    const storedValue = String(value);
+    const now = Date.now();
     const ttl = Number(options.expirationTtl || 0);
-    const expires = ttl > 0 ? Date.now() + ttl * 1000 : null;
+    const expires = ttl > 0 ? now + ttl * 1000 : null;
+    const existing = await env.POSTFLOW3_DB.prepare(
+      "SELECT value, expires_at FROM kv_store WHERE key = ?"
+    ).bind(name).first();
+    const expiryStillValid = ttl > 0
+      ? Number(existing?.expires_at || 0) >= now + ttl * 1000 - Math.min(60000, ttl * 100)
+      : existing?.expires_at == null;
+    if (existing && existing.value === storedValue && expiryStillValid) return;
     await env.POSTFLOW3_DB.prepare(
-      "INSERT OR REPLACE INTO kv_store (key, value, expires_at, updated_at) VALUES (?, ?, ?, ?)"
-    ).bind(String(key), String(value), expires, Date.now()).run();
+      "INSERT INTO kv_store (key, value, expires_at, updated_at) VALUES (?, ?, ?, ?) " +
+      "ON CONFLICT(key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at, updated_at = excluded.updated_at"
+    ).bind(name, storedValue, expires, now).run();
     return;
   }
   if (env.POSTFLOW3_KV) return env.POSTFLOW3_KV.put(String(key), value, options);
