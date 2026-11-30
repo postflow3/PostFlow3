@@ -9,7 +9,7 @@ const due = post => post.publicationMode === "immediate" || !post.scheduledAt ||
 const hasPlatform = (post, platform) => Array.isArray(post.platforms) ? post.platforms.includes(platform) : platform === "YouTube" ? Boolean(post.youtubeVideoId) : Boolean(post.instagramVideoKey);
 const youtubeCheckReady = post => {
   const checked = Date.parse(post.youtubeCheckedAt || "");
-  return !Number.isFinite(checked) || Date.now() - checked >= 5 * 60 * 1000;
+  return !Number.isFinite(checked) || Date.now() - checked >= 15 * 60 * 1000;
 };
 const facebookRetryReady = post => {
   if (post.facebookStatus !== "failed") return true;
@@ -343,7 +343,7 @@ export async function onRequestPost({ request, env }) {
       }
 
       const instagramDue = post.instagramVideoKey && hasPlatform(post, "Instagram") && isDue;
-      if (instagramDue && post.instagramStatus !== "published" && instagramRetryReady(post) && (!post.instagramCreationId || !post.instagramCheckedAt || Date.now() - Date.parse(post.instagramCheckedAt) >= 10 * 60 * 1000)) {
+      if (instagramDue && post.instagramStatus !== "published" && instagramRetryReady(post) && (!post.instagramCreationId || !post.instagramCheckedAt || Date.now() - Date.parse(post.instagramCheckedAt) >= 15 * 60 * 1000)) {
         try {
           const before = post.instagramStatus;
           const state = await publishInstagramStep({ request, env, userId, post });
