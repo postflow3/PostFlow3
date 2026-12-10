@@ -7,7 +7,7 @@ function page(title, message, success = false) {
   return `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safe(title)} — PostFlow3</title><body style="font:16px system-ui;max-width:640px;margin:12vh auto;padding:24px;background:#06152b;color:#edf5ff"><h1>${safe(title)}</h1><p>${safe(message)}</p><p><a style="color:#70b7ff" href="/">Voltar ao PostFlow3</a></p><script>if(${success}){try{if(window.opener)window.opener.postMessage({type:"postflow3-facebook-connected"},window.location.origin)}catch(e){}}</script></body></html>`;
 }
 async function graphGet(path, params) {
-  const url = new URL(GRAPH + "/" + String(path).replace(/^\\/+/, ""));
+  const url = new URL(GRAPH + "/" + String(path));
   for (const [key, value] of Object.entries(params || {})) if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
   const response = await fetch(url, { headers: { Accept: "application/json" } });
   const data = await response.json().catch(() => ({}));
