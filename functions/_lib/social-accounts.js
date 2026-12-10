@@ -31,6 +31,15 @@ export async function listSocialAccounts(env, userId) {
       }
     }
   }
+  if (env.POSTFLOW3_DB) {
+    const pages = await env.POSTFLOW3_DB.prepare(
+      "SELECT page_id, page_name, connected_at, updated_at FROM facebook_pages WHERE user_id = ? ORDER BY updated_at DESC"
+    ).bind(userId).all();
+    for (const row of pages.results || []) {
+      const item = { accountId: String(row.page_id || ""), platform: "facebook", username: String(row.page_name || "Página do Facebook"), connectedAt: row.connected_at, updatedAt: row.updated_at };
+      if (item.accountId) byKey.set("facebook:" + item.accountId, item);
+    }
+  }
   // Read legacy metadata once; do not write it back on successful D1 operations.
   if (env.POSTFLOW3_KV) {
     try {
@@ -49,6 +58,16 @@ export async function listSocialAccounts(env, userId) {
 
 export async function saveSocialAccount(env, userId, platform, accountId, username, tokenData) {
   const id = safeId(accountId);
+  if (platform === "facebook") {
+    if (!id || !env.POSTFLOW3_DB) throw new Error("Armazenamento D1 indisponível para a Página do Facebook.");
+    const encrypted = await encryptJson(env, tokenData);
+    const expires = Number(tokenData?.expiry_date || 0);
+    const now = new Date().toISOString();
+    await env.POSTFLOW3_DB.prepare(
+      "INSERT INTO facebook_pages (id, user_id, page_id, page_name, encrypted_tokens, token_expires_at, connected_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, page_id) DO UPDATE SET page_name = excluded.page_name, encrypted_tokens = excluded.encrypted_tokens, token_expires_at = excluded.token_expires_at, updated_at = excluded.updated_at"
+    ).bind(crypto.randomUUID(), userId, id, String(username || "").slice(0,160), encrypted, expires ? new Date(expires).toISOString() : null, now, now).run();
+    return { accountId: id, platform, username: String(username || "").slice(0,160), connectedAt: now, updatedAt: now };
+  }
   if (!validPlatform(platform) || !id) throw new Error("Não foi possível identificar a conta social.");
   const encrypted = await encryptJson(env, tokenData);
   const now = new Date().toISOString();
@@ -107,8 +126,15 @@ export async function updateSocialAccountTokens(env, userId, platform, accountId
 }
 
 export async function getSocialAccount(env, userId, platform, accountId = "") {
-  if (!validPlatform(platform)) return null;
   const id = safeId(accountId);
+  if (platform === "facebook") {
+    if (!env.POSTFLOW3_DB || !id) return null;
+    const row = await env.POSTFLOW3_DB.prepare(
+      "SELECT encrypted_tokens FROM facebook_pages WHERE user_id = ? AND page_id = ? LIMIT 1"
+    ).bind(userId, id).first();
+    return row?.encrypted_tokens ? decryptJson(env, row.encrypted_tokens) : null;
+  }
+  if (!validPlatform(platform)) return null;
   if (d1Platform(platform) && env.POSTFLOW3_DB) {
     let row = null;
     if (id && id !== "primary") {
@@ -141,6 +167,11 @@ export async function getSocialAccount(env, userId, platform, accountId = "") {
 
 export async function removeSocialAccount(env, userId, platform, accountId) {
   const id = safeId(accountId);
+  if (platform === "facebook") {
+    if (!id || !env.POSTFLOW3_DB) throw new Error("Conta Facebook inválida.");
+    await env.POSTFLOW3_DB.prepare("DELETE FROM facebook_pages WHERE user_id = ? AND page_id = ?").bind(userId, id).run();
+    return;
+  }
   if (!validPlatform(platform) || !id) throw new Error("Conta social inválida.");
   if (d1Platform(platform) && env.POSTFLOW3_DB) {
     await env.POSTFLOW3_DB.prepare(
