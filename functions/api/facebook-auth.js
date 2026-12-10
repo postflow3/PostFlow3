@@ -9,6 +9,6 @@ export async function onRequestGet({ request, env }) {
   if (!(env.META_APP_SECRET || env.INSTAGRAM_APP_SECRET)) return new Response("Configure o App Secret da Meta no Cloudflare Pages.", { status: 503, headers });
   const redirectUri = env.FACEBOOK_REDIRECT_URI || new URL(request.url).origin + "/api/facebook-callback";
   const state = await makeOAuthState(env, session.userId);
-  const params = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, response_type: "code", state, scope: "pages_show_list,pages_read_engagement,pages_manage_posts", auth_type: "rerequest" });
+  const params = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, response_type: "code", state, scope: "pages_show_list,pages_read_engagement", auth_type: "rerequest" });
   return new Response(null, { status: 302, headers: { ...headers, Location: `https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth?${params}` } });
 }
