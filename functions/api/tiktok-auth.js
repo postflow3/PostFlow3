@@ -9,7 +9,7 @@ export async function onRequestGet({ request, env }) {
   const session = await getSession(request, env);
   if (!session) return json({ error: "Entre no PostFlow3 antes de conectar o TikTok." }, 401);
   if (!env.TIKTOK_CLIENT_KEY || !env.TIKTOK_CLIENT_SECRET) {
-    return json({ error: "A integração precisa dos secrets TIKTOK_CLIENT_KEY e TIKTOK_CLIENT_SECRET no Cloudflare Pages Preview." }, 503);
+    return json({ error: "A integração precisa dos secrets TIKTOK_CLIENT_KEY e TIKTOK_CLIENT_SECRET no Cloudflare Pages (Produção)." }, 503);
   }
   const redirectUri = env.TIKTOK_REDIRECT_URI || new URL(request.url).origin + "/api/tiktok-callback";
   const state = await makeOAuthState(env, session.userId);
