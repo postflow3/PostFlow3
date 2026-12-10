@@ -21,7 +21,14 @@ export async function onRequestGet({ request, env }) {
           return result;
         }
 
-        if (entry.platform === "instagram") {
+        if (entry.platform === "facebook") {
+          const fanCount = account.fan_count;
+          if (fanCount !== null && fanCount !== undefined && Number.isFinite(Number(fanCount))) {
+            result.followersCount = Number(fanCount);
+            result.available = true;
+            result.username = account.page_name || result.username;
+          } else result.message = "A Meta não disponibilizou o número de seguidores desta Página.";
+        } else if (entry.platform === "instagram") {
           const id = String(account.user_id || entry.accountId || "");
           const url = new URL("https://graph.instagram.com/v23.0/" + encodeURIComponent(id));
           url.search = new URLSearchParams({ fields: "user_id,username,followers_count", access_token: account.access_token }).toString();
