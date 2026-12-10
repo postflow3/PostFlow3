@@ -25,12 +25,24 @@ export async function onRequestGet({request,env}){
   const posts=[];
   for(const k of listed.keys){const p=await store.get(k.name,"json");if(p)posts.push(p);}
   const published=posts.filter(p=>/publicad|published|success|conclu/i.test(String(p.status||""))&&!/falha|erro|scheduled|agendad/i.test(String(p.status||"")));
-  const results=[],platforms={youtube:{connected:false,available:false,message:"Conecte o YouTube para consultar as métricas.",videos:[]},instagram:{connected:false,available:false,message:"Conecte o Instagram profissional para consultar as métricas.",videos:[]}};
+  const results=[],platforms={youtube:{connected:false,available:false,message:"Conecte o YouTube para consultar as métricas.",videos:[],followers:null},instagram:{connected:false,available:false,message:"Conecte o Instagram profissional para consultar as métricas.",videos:[],followers:null},facebook:{connected:false,available:false,message:"Conecte uma Página do Facebook para consultar as métricas.",videos:[],followers:null}};
   const ytAccount=await getSocialAccount(env,session.userId,"youtube","");
   if(ytAccount){
    platforms.youtube.connected=true;
    const token=await youtubeToken(env,session.userId);
    if(token){
+    try{
+     const channelUrl=new URL("https://youtube.googleapis.com/youtube/v3/channels");
+     channelUrl.search=new URLSearchParams({part:"snippet,statistics",mine:"true"}).toString();
+     const channelResponse=await fetch(channelUrl,{headers:{Authorization:"Bearer "+token,Accept:"application/json"}});
+     const channelData=await channelResponse.json().catch(()=>({}));
+     if(channelResponse.ok&&channelData.items?.[0]){
+      const channel=channelData.items[0];
+      platforms.youtube.followers=Number(channel.statistics?.subscriberCount||0);
+      platforms.youtube.channelName=channel.snippet?.title||"";
+      platforms.youtube.available=true;
+     }else if(!channelResponse.ok) platforms.youtube.message=String(channelData.error?.message||"O YouTube não liberou os dados do canal.").slice(0,180);
+    }catch{platforms.youtube.message="Não foi possível consultar os dados do canal do YouTube."}
     const ids=[...new Set(published.map(p=>String(p.youtubeVideoId||"")).filter(id=>/^[\w-]{6,30}$/.test(id)))];
     if(ids.length){
      const map={};let errorMessage="";
@@ -49,7 +61,19 @@ export async function onRequestGet({request,env}){
   const igAccount=await getSocialAccount(env,session.userId,"instagram","");
   if(igAccount){
    platforms.instagram.connected=true;
-   const account=igAccount,items=published.filter(p=>p.instagramMediaId);
+   const account=igAccount;
+   try{
+    const base=account.api_base||"https://graph.instagram.com/v23.0";
+    const profileUrl=new URL(base+"/"+encodeURIComponent(account.user_id||account.account_id||account.id||""));
+    profileUrl.search=new URLSearchParams({fields:"id,username,followers_count",access_token:account.access_token}).toString();
+    const profileResponse=await fetch(profileUrl,{headers:{Accept:"application/json"}});
+    const profile=await profileResponse.json().catch(()=>({}));
+    if(profileResponse.ok&&Number.isFinite(Number(profile.followers_count))){
+     platforms.instagram.followers=Number(profile.followers_count);
+     platforms.instagram.username=profile.username||account.username||"";
+    }else if(!profileResponse.ok) platforms.instagram.profileMessage=String(profile.error?.message||"A API não liberou os seguidores do Instagram.").slice(0,180);
+   }catch{platforms.instagram.profileMessage="Não foi possível consultar os seguidores do Instagram."}
+   const items=published.filter(p=>p.instagramMediaId);
    if(items.length){
     let any=false,lastError="";
     for(const p of items.slice(0,50)){
@@ -65,6 +89,22 @@ export async function onRequestGet({request,env}){
     platforms.instagram.available=any;
     platforms.instagram.message=any?"Dados atuais fornecidos pela API do Instagram.":(lastError||"A API não retornou métricas para os vídeos registrados.");
    }else platforms.instagram.message="Ainda não há IDs de mídias publicadas do Instagram no histórico.";
+  }
+  if(igAccount?.facebook_page_id&&igAccount?.facebook_page_access_token){
+   platforms.facebook.connected=true;
+   try{
+    const pageUrl=new URL("https://graph.facebook.com/v23.0/"+encodeURIComponent(igAccount.facebook_page_id));
+    pageUrl.search=new URLSearchParams({fields:"id,name,fan_count,followers_count",access_token:igAccount.facebook_page_access_token}).toString();
+    const pageResponse=await fetch(pageUrl,{headers:{Accept:"application/json"}});
+    const page=await pageResponse.json().catch(()=>({}));
+    if(pageResponse.ok){
+     const count=page.followers_count??page.fan_count;
+     if(count!==undefined&&count!==null)platforms.facebook.followers=Number(count);
+     platforms.facebook.pageName=page.name||igAccount.facebook_page_name||"";
+     platforms.facebook.available=platforms.facebook.followers!==null;
+     platforms.facebook.message=platforms.facebook.available?"Dados atuais fornecidos pela Página do Facebook.":"A Meta não retornou a contagem de seguidores desta Página.";
+    }else platforms.facebook.message=String(page.error?.message||"A Meta não liberou os dados da Página.").slice(0,180);
+   }catch{platforms.facebook.message="Não foi possível consultar os dados da Página do Facebook."}
   }
   return json({updatedAt:new Date().toISOString(),platforms});
  }catch{return json({error:"Não foi possível consultar as métricas agora. Tente novamente."},500);}
